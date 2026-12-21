@@ -7,11 +7,14 @@ or stored. A newer version is offered as a link to its release page in the brows
 import json
 import re
 import socket
+import ssl
 import tkinter as tk
 import urllib.error
 import urllib.request
 import webbrowser
 from threading import Thread
+
+import truststore
 
 from .version import __version__
 from .widgets import FlatButton
@@ -51,6 +54,15 @@ def classify(latest, current):
     return 'newer' if is_newer(latest, current) else 'current'
 
 
+def ssl_context():
+    """Checks certificates with the operating system's own verifier, as a browser does.
+
+    Python's own check misses Windows root certificates that Windows hasn't downloaded yet,
+    and a built macOS app may have no certificate file at all.
+    """
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 def fetch_latest_release(timeout=TIMEOUT_SECONDS):
     """Return (tag, release page URL, release notes) for the latest published release.
 
@@ -61,7 +73,7 @@ def fetch_latest_release(timeout=TIMEOUT_SECONDS):
         'User-Agent': f'PicPicker/{__version__}',
     })
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout, context=ssl_context()) as response:
             data = json.load(response)
     except urllib.error.HTTPError as error:
         if error.code == 404:
@@ -71,6 +83,9 @@ def fetch_latest_release(timeout=TIMEOUT_SECONDS):
         raise UpdateError(f'GitHub answered with error {error.code}. Try again later.') from error
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as error:
         reason = getattr(error, 'reason', None) or error
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise UpdateError("Can't check GitHub's security certificate. Check the computer's date and time, "
+                              'and any antivirus or VPN that inspects web traffic.') from error
         raise UpdateError(f"Can't reach GitHub: {reason}. Check the internet connection.") from error
     except ValueError as error:  # JSON that can't be read
         raise UpdateError(f"GitHub sent an answer {APP_NAME} can't read. Try again later.") from error

@@ -2,9 +2,12 @@
 import io
 import json
 import socket
+import ssl
 import unittest
 import urllib.error
 from unittest.mock import patch
+
+import truststore
 
 from picpicker import updates
 
@@ -68,6 +71,15 @@ class FetchTests(unittest.TestCase):
         self.assertIsNone(request.data)
         self.assertTrue(request.get_header('User-agent').startswith('PicPicker/'))
 
+    def test_operating_system_checks_the_certificate(self):
+        # Python's own check fails on Windows PCs that haven't downloaded GitHub's root yet.
+        with patch(URLOPEN, return_value=fake({'tag_name': 'v1.4.0'})) as urlopen:
+            updates.fetch_latest_release()
+        context = urlopen.call_args.kwargs.get('context')
+        self.assertIsInstance(context, truststore.SSLContext)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
     def test_missing_foreign_or_http_release_url_falls_back_to_project_releases(self):
         for url in (None, 'https://example.com/x', f'http://github.com/{updates.REPOSITORY}/releases/tag/v1'):
             with patch(URLOPEN, return_value=fake({'tag_name': 'v1.4.0', 'html_url': url})):
@@ -88,6 +100,12 @@ class FetchTests(unittest.TestCase):
                            "Can't reach GitHub: no route. Check the internet connection.")
         self.assertMessage(socket.timeout('timed out'),
                            "Can't reach GitHub: timed out. Check the internet connection.")
+
+    def test_certificate_error_does_not_blame_the_connection(self):
+        error = ssl.SSLCertVerificationError('unable to get issuer certificate')
+        self.assertMessage(urllib.error.URLError(error),
+                           "Can't check GitHub's security certificate. Check the computer's date and time, "
+                           'and any antivirus or VPN that inspects web traffic.')
 
     def test_unreadable_answers(self):
         unreadable = "GitHub sent an answer PicPicker can't read. Try again later."
