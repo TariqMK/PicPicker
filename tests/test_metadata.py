@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import piexif
 from PIL import Image
@@ -65,9 +65,17 @@ class FileDateTests(unittest.TestCase):
         self.assertEqual(self.date(st_mtime=early, st_birthtime=late), TAKEN)  # copied later
 
     def test_missing_created_date_uses_modified(self):
-        # Linux gives no creation date; some drives report an empty one.
-        self.assertEqual(self.date(st_mtime=TAKEN.timestamp()), TAKEN)
-        self.assertEqual(self.date(st_mtime=TAKEN.timestamp(), st_birthtime=0), TAKEN)
+        # Linux gives no creation date, and its st_ctime means something else.
+        taken, earlier = TAKEN.timestamp(), MODIFIED.timestamp()
+        with patch('picpicker.metadata.sys.platform', 'linux'):
+            self.assertEqual(self.date(st_mtime=taken, st_ctime=earlier), TAKEN)
+        # Some drives report an empty one.
+        self.assertEqual(self.date(st_mtime=taken, st_birthtime=0), TAKEN)
+
+    def test_windows_created_date_before_python_3_12(self):
+        with patch('picpicker.metadata.sys.platform', 'win32'):
+            late = datetime(2026, 6, 17).timestamp()
+            self.assertEqual(self.date(st_mtime=late, st_ctime=TAKEN.timestamp()), TAKEN)
 
 
 if __name__ == '__main__':
