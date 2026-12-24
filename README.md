@@ -198,8 +198,9 @@ space back when you empty the Recycle Bin or Trash.
   in your default player, not inside PicPicker.
 
 Dates come from the photo's or video's own capture information. If a file has
-none, PicPicker uses the date the file was last modified. This can put it on
-the wrong day in On This Day.
+none, PicPicker uses the file's created or modified date, whichever is earlier.
+Linux has no created date, so PicPicker uses the modified date there. A file date
+can put a photo on the wrong day in On This Day.
 
 ### Check for updates
 
@@ -235,11 +236,13 @@ Nothing is moved automatically.
 
 - **The first scan is slow:** PicPicker reads the date of every new file once.
   Next time the same folder opens much faster. You can close the app mid-scan.
+  An update that improves how dates are read also reads them again once.
 - **Videos show "Preview unavailable":** install FFmpeg (see
   [Optional: video previews](#optional-video-previews)). You can still click to
   play them.
 - **A photo appears on the wrong day:** it probably has no capture date, so its
-  file date was used instead.
+  file date was used instead. On Windows, check **Date taken** in the photo's
+  **Properties > Details**.
 - **Windows or macOS won't open the app:** see [Opening on Windows](#opening-on-windows)
   or [Opening on macOS](#opening-on-macos).
 

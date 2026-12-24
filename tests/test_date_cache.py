@@ -1,4 +1,5 @@
 """Cold/warm scans, deferred previews and bounded batch transactions."""
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 import sqlite3
@@ -95,3 +96,20 @@ class DateCacheTests(unittest.TestCase):
             row = session.connection.execute('SELECT thumbnail_path FROM image_cache WHERE filepath = ?', (str(video),)).fetchone()
             self.assertEqual(row[0], str(preview))
         self.app.get_video_date.assert_called_once()
+
+    def test_dates_saved_by_older_versions_are_read_again_once(self):
+        video = self.file('example.mp4')
+        self.app.get_cached_date(video)
+        preview = self.file('preview.jpg')
+        self.app.record_thumbnail(video, preview)
+        with closing(sqlite3.connect(self.app.db_path)) as connection, connection:
+            connection.execute("UPDATE image_cache SET date_taken = '2026-12-24T22:18:33'")
+            connection.execute('PRAGMA user_version = 0')
+        self.app.init_database()
+        self.assertEqual(self.app.get_cached_date(video), datetime(2020, 10, 18))
+        self.app.init_database()
+        self.app.get_cached_date(video)
+        self.assertEqual(self.app.get_video_date.call_count, 2)
+        # The preview stays registered, so Clean Thumbnails does not treat it as unused.
+        with closing(sqlite3.connect(self.app.db_path)) as connection:
+            self.assertEqual(connection.execute('SELECT thumbnail_path FROM image_cache').fetchone()[0], str(preview))

@@ -7,6 +7,9 @@ import sqlite3
 from contextlib import closing
 from .date_cache import DateCache
 
+# Raise this when the way dates are read changes, so saved dates are read again once.
+DATE_RULES_VERSION = 1
+
 class CacheMixin:
     def init_database(self):
         conn = sqlite3.connect(self.db_path)
@@ -31,6 +34,11 @@ class CacheMixin:
             cursor.execute("SELECT thumbnail_path FROM image_cache LIMIT 1")
         except sqlite3.OperationalError:
             cursor.execute("ALTER TABLE image_cache ADD COLUMN thumbnail_path TEXT")
+
+        if cursor.execute('PRAGMA user_version').fetchone()[0] < DATE_RULES_VERSION:
+            # An empty modified time never matches the file, so its date is read again.
+            cursor.execute('UPDATE image_cache SET last_modified = NULL')
+            cursor.execute(f'PRAGMA user_version = {DATE_RULES_VERSION}')
 
         conn.commit()
         conn.close()

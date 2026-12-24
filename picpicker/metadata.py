@@ -1,13 +1,38 @@
 """Metadata operations for the desktop application."""
 
 from datetime import datetime
+import sys
 from .processes import run_background
 import piexif
+from PIL import Image
+
+
+def file_date(path):
+    """Return the earlier of a file's created and modified dates.
+
+    Copying a file usually resets its created date and editing it resets its
+    modified date, so the earlier one is closer to when it was taken.
+    """
+    stat = path.stat()
+    created = getattr(stat, 'st_birthtime', None)
+    if created is None and sys.platform == 'win32':
+        created = stat.st_ctime  # The creation date on Windows before Python 3.12.
+    # Linux gives no creation date, and some drives report an empty one.
+    if created and created > 0:
+        return datetime.fromtimestamp(min(created, stat.st_mtime))
+    return datetime.fromtimestamp(stat.st_mtime)
+
+
+def parse_exif_date(value):
+    if isinstance(value, bytes):
+        value = value.decode()
+    return datetime.strptime(value.strip('\0 '), '%Y:%m:%d %H:%M:%S')
+
 
 class MetadataMixin:
     def get_video_date(self, video_path):
         if not self.ffmpeg_available:
-            return datetime.fromtimestamp(video_path.stat().st_mtime)
+            return file_date(video_path)
         
         try:
             result = run_background(
@@ -27,20 +52,31 @@ class MetadataMixin:
         except:
             pass
         
-        return datetime.fromtimestamp(video_path.stat().st_mtime)
+        return file_date(video_path)
 
 
     def extract_image_date(self, img_path):
         try:
             exif_data = piexif.load(str(img_path))
             if piexif.ExifIFD.DateTimeOriginal in exif_data['Exif']:
-                date_str = exif_data['Exif'][piexif.ExifIFD.DateTimeOriginal].decode()
-                return datetime.strptime(date_str, '%Y:%m:%d %H:%M:%S')
+                return parse_exif_date(exif_data['Exif'][piexif.ExifIFD.DateTimeOriginal])
+        except:
+            pass
+
+        # piexif can't read HEIC or PNG files; Pillow can.
+        try:
+            with Image.open(img_path) as img:
+                # PNG's own getexif() decodes the whole picture when it finds no EXIF, which
+                # is slow in a scan, so read only what opening the file has already loaded.
+                exif = Image.Image.getexif(img)
+                taken = exif.get_ifd(0x8769).get(piexif.ExifIFD.DateTimeOriginal)
+            if taken:
+                return parse_exif_date(taken)
         except:
             pass
         
         try:
-            return datetime.fromtimestamp(img_path.stat().st_mtime)
+            return file_date(img_path)
         except:
             return None
 

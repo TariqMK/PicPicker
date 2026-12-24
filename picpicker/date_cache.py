@@ -36,9 +36,12 @@ class DateCache:
         # hold the SQLite write lock and block another scan or a UI operation.
         with self.connection:
             self.connection.executemany('''
-                INSERT OR REPLACE INTO image_cache
+                INSERT INTO image_cache
                     (filepath, date_taken, file_size, last_modified, is_video, thumbnail_path)
                 VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(filepath) DO UPDATE SET
+                    date_taken = excluded.date_taken, file_size = excluded.file_size,
+                    last_modified = excluded.last_modified, is_video = excluded.is_video
             ''', self.pending.values())
         self.pending.clear()
         self.last_flush = monotonic()
